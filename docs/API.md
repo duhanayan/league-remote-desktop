@@ -104,6 +104,11 @@ Each event plays a sound bundled in the iPhone app: `ready_check` and `push_test
 - `liveActivity` (default `true`): the phone wants the Live Activity (Lock Screen / Dynamic Island).
 - `loadingPhase` (default `false`): the app knows the activity phase `loading` (loading screen). Only such phones get
   it; for the others the last champion select state stays until `started`.
+- `probe` (default `false`, iPhone only): the app answers the probe. When the League client enters the lobby or the
+  queue, the desktop sends such a phone a silent background push if its app has been "in the background" for more
+  than 3 minutes (at most once in 20 minutes). An app that is alive answers with `POST /api/push/presence`; an app
+  the user swiped away never gets the push. No answer within 15 seconds: the phone gets nothing until it reports
+  its state again.
   `activityToken`: push token of the Live Activity that is running now (update/end); `activityStartToken`:
   push-to-start token (iOS 17.2+), used once per queue to start the activity when the app isn't running.
   Both optional, 32–200 hex characters; omitted or empty clears them. The phone re-registers when either changes.

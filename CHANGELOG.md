@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **No notifications while the phone app is closed:** an app that was swiped away could keep getting notifications and the Live Activity for up to six hours, because iOS does not tell an app that it is being closed. When the League client enters the lobby or the queue, the desktop now asks the phone with a silent push whether the app is still there; an app that is alive answers, a closed one never gets the question, and without an answer nothing more is sent until the app is opened again. Needs the phone app after 1.7.3 and the updated push relay; older apps are not asked and behave as before.
 - **Pre-game analysis lists all ten players:** in some games the League client leaves a player out of both team lists while the game loads (seen in a ranked game: both mid laners), and the analysis showed four players per team. A player missing on both sides is now placed by the order of the client's champion selections list, gets the lane that is free on that team, and the analysis starts again if a missing player can only be placed later.
 - **Runes changed on the computer show up on the phone:** picking a rune page or the recommended runes in the League client itself did not reach an open champion select screen on the phone, which kept showing the old page. The state now carries a mark of the rune pages (`runesRev`), and the phone reads the pages again when it changes (needs the phone app after 1.7.3).
 

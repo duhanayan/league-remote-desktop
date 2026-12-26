@@ -482,6 +482,26 @@ class ActivityNote:
         self.dismiss_now = dismiss_now  # dismiss at once on end (orphan activity: no final state to show)
 
 
+class ProbeNote:
+    """A silent background push: wakes an app that is still alive so it reports its state (kumanda_push, "probe").
+    iOS does not deliver it to an app the user swiped away."""
+    kind = "probe"
+    event = "probe"
+
+    def __init__(self, device, done=None):
+        self.device, self.done = device, done
+
+
+def build_probe_payload(host):
+    return {"aps": {"content-available": 1}, "kumanda": {"event": "probe", "host": host or ""}}
+
+
+def build_probe_headers(bundle_id, jwt, now=None):
+    now = time.time() if now is None else now
+    return {"authorization": f"bearer {jwt}", "apns-push-type": "background", "apns-priority": "5",
+            "apns-topic": bundle_id or "com.duhanayan.kumanda", "apns-expiration": str(int(now) + 60)}
+
+
 class ApnsSender:
     """Sends from the queue in order. `on_dead_token(token)`: the token must be removed.
     `transport_factory()`: an HttpxTransport-like object (a fake in tests)."""
@@ -565,6 +585,8 @@ class ApnsSender:
         dev = note.device
         # Android (FCM): the relay forwards the same requests to Firebase with `platform: android`; sound: app channel.
         android = {"platform": "android"} if dev.get("platform") == "android" else {}
+        if note.kind == "probe":
+            return "/v1/probe", {"token": dev["token"], "env": dev.get("env") or "production"}
         if note.kind == "activity":
             body = {**android, "token": note.token, "env": dev.get("env") or "production", "event": note.event,
                     "state": note.state, "host": note.host or ""}
@@ -590,6 +612,9 @@ class ApnsSender:
         """→ (url, headers_fn(jwt), body)."""
         dev = note.device
         base = HOSTS.get(dev.get("env"), HOSTS["production"])
+        if note.kind == "probe":
+            return (f"{base}/3/device/{dev['token']}",
+                    lambda jwt: build_probe_headers(dev.get("bundleId"), jwt, self.clock()), build_probe_payload(""))
         if note.kind == "activity":
             body = build_activity_payload(note.event, note.state, note.host, self.clock(),
                                           alert=getattr(note, "alert", False),
@@ -623,7 +648,7 @@ class ApnsSender:
 
     def _deliver_with_retry(self, note, send, via_relay):
         dev = note.device
-        label = note.event if note.kind == "alert" else f"live activity {note.event}"
+        label = note.event if note.kind in ("alert", "probe") else f"live activity {note.event}"
         force = False
         for attempt in range(2):  # at most one retry
             try:

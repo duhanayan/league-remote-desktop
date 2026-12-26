@@ -162,6 +162,60 @@ class ServiceTest(unittest.TestCase):
         # in background too long (most likely closed) → nothing
         self.assertIsNone(svc.delivery(dev(), now[0] + push.PRESENCE_LEASE + 1))
 
+    def probe_setup(self, **kw):
+        svc = self.make()
+        now = [1_000_000]
+        svc.devices.clock = lambda: now[0]
+        svc.devices.register(push.normalize_registration(reg(appState="background", probe=True, **kw)))
+        return svc, now, (lambda: svc.devices.all()[0])
+
+    def test_probe_closes_a_phone_that_does_not_answer(self):
+        """Entering the lobby asks a background app whether it is still there; no answer after the grace = closed
+        (the user swiped it away), an answer or any later report = back."""
+        svc, now, dev = self.probe_setup()
+        self.assertEqual(svc.probe("Lobby"), 0, "a state reported just now is believed")
+        now[0] += push.PROBE_FRESH + 1
+        self.assertEqual(svc.probe("Lobby"), 0, "only on entering the phase")
+        svc.probe("None")
+        self.assertEqual(svc.probe("Lobby"), 1)
+        self.assertEqual(svc.sender.notes[-1].kind, "probe")
+        self.assertEqual(svc.delivery(dev(), now[0] + push.PROBE_GRACE), "alert", "still the time to answer")
+        self.assertIsNone(svc.delivery(dev(), now[0] + push.PROBE_GRACE + 1))
+        self.assertEqual(svc.notify({"event": "ready_check", "dedupe": "1"}), 1)
+        now[0] += push.PROBE_GRACE + 1
+        self.assertEqual(svc.notify({"event": "ready_check", "dedupe": "2"}), 0)
+        self.assertFalse(svc.activity_wanted())
+        self.assertEqual(svc.probe("Matchmaking"), 0, "not asked again before the interval is over")
+        svc.devices.set_presence(TOKEN, "background")  # the late answer of a probe iOS held back
+        self.assertEqual(svc.delivery(dev()), "alert")
+
+    def test_probe_answered_in_time_changes_nothing(self):
+        svc, now, dev = self.probe_setup()
+        now[0] += 600
+        self.assertEqual(svc.probe("Matchmaking"), 1)
+        now[0] += 2
+        svc.devices.set_presence(TOKEN, "background")
+        now[0] += 3600
+        self.assertEqual(svc.delivery(dev()), "alert")
+        svc.probe("ReadyCheck")
+        self.assertEqual(svc.probe("Lobby"), 1, "asked again once the interval is over")
+
+    def test_probe_only_for_apps_that_answer_it_and_only_when_it_was_sent(self):
+        svc = self.make()
+        now = [1_000_000]
+        svc.devices.clock = lambda: now[0]
+        svc.devices.register(push.normalize_registration(reg(appState="background")))  # app before the probe
+        svc.devices.register(push.normalize_registration(
+            {"platform": "android", "token": "A" * 140, "appState": "background", "probe": True}))
+        now[0] += 600
+        self.assertEqual(svc.probe("Lobby"), 0)
+        # A probe that did not reach Apple (old relay, no network) must not close the phone.
+        svc.devices.register(push.normalize_registration(reg(appState="background", probe=True)), exclusive=True)
+        now[0] += 600
+        svc.sender.submit = lambda note: note.done({"ok": False, "status": 404, "reason": "Relay"})
+        self.assertEqual(svc.probe("Matchmaking"), 1)
+        self.assertEqual(svc.delivery(svc.devices.all()[0], now[0] + 3600), "alert")
+
     def test_legacy_device_keeps_old_behavior(self):
         """The 1.6.0 app sends no appState: alert and Live Activity go as before."""
         svc = self.make()

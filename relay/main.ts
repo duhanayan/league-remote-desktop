@@ -90,6 +90,23 @@ export function buildNotify(b: Record<string, unknown>, now = Date.now() / 1000)
   };
 }
 
+/** POST /v1/probe → a silent background push. An app that is still alive is woken by it and reports its state to the
+ *  desktop; iOS does not deliver it to an app the user swiped away, which is how the desktop learns the app is closed. */
+export function buildProbe(b: Record<string, unknown>, now = Date.now() / 1000): ApnsRequest {
+  if (!isToken(b.token) || !isEnv(b.env)) throw new BadRequest("token/env");
+  return {
+    env: b.env,
+    token: b.token,
+    headers: {
+      "apns-push-type": "background",
+      "apns-priority": "5",
+      "apns-topic": bundle(),
+      "apns-expiration": String(Math.floor(now) + 60),
+    },
+    body: JSON.stringify({ aps: { "content-available": 1 }, kumanda: { event: "probe", host: "" } }),
+  };
+}
+
 /** Validated Live Activity content state (must match the Swift ContentState). */
 function contentState(s: unknown, now: number) {
   if (typeof s !== "object" || s === null) throw new BadRequest("state");
@@ -236,7 +253,7 @@ export async function handle(request: Request, ip = "?"): Promise<Response> {
   if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/health")) {
     return new Response("kumanda push relay\n");
   }
-  if (request.method !== "POST" || !["/v1/notify", "/v1/activity"].includes(url.pathname)) {
+  if (request.method !== "POST" || !["/v1/notify", "/v1/activity", "/v1/probe"].includes(url.pathname)) {
     return new Response("not found\n", { status: 404 });
   }
   if (!allow(`ip:${ip}`, 300)) return Response.json({ error: "rate" }, { status: 429 });
@@ -251,6 +268,12 @@ export async function handle(request: Request, ip = "?"): Promise<Response> {
   }
   try {
     // Android phones: same requests with platform "android", sent through Firebase Cloud Messaging.
+    if (url.pathname === "/v1/probe") {
+      if (body.platform === "android") throw new BadRequest("platform");  // Android decides on the phone itself
+      const req = buildProbe(body);
+      if (!allow(`tok:${req.token}`, 40)) return Response.json({ error: "rate" }, { status: 429 });
+      return await send(req);
+    }
     if (body.platform === "android") {
       const msg = url.pathname === "/v1/notify" ? buildFcmNotify(body) : buildFcmActivity(body);
       if (!allow(`tok:${msg.token}`, 40)) return Response.json({ error: "rate" }, { status: 429 });

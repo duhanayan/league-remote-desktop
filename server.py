@@ -2748,6 +2748,7 @@ def autopilot_tick():
     elif phase == "ChampSelect" and (push_on or auto_on):
         session = champ_select_session()
     if push_on:
+        PUSH.probe(phase)  # lobby or queue entered: is the phone's app still there?
         for ev in _push_detector.update(phase, rc, session, settings):
             PUSH.notify(ev)
     if activity_on:
