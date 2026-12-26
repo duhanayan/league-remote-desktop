@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Pre-game analysis lists all ten players:** in some games the League client leaves a player out of both team lists while the game loads (seen in a ranked game: both mid laners), and the analysis showed four players per team. A player missing on both sides is now placed by the order of the client's champion selections list, gets the lane that is free on that team, and the analysis starts again if a missing player can only be placed later.
 - **Runes changed on the computer show up on the phone:** picking a rune page or the recommended runes in the League client itself did not reach an open champion select screen on the phone, which kept showing the old page. The state now carries a mark of the rune pages (`runesRev`), and the phone reads the pages again when it changes (needs the phone app after 1.7.3).
 
 ## 1.7.5 - 2026-12-26

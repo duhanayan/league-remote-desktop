@@ -1778,6 +1778,7 @@ def _add_missing_players(teams, sel, me):
         return
     live = live_client_players() or []
     names = {c["id"]: c["name"] for c in champions()} if live else {}
+    order = [x.get("puuid") for x in sel.values()]
     my_team_no = next((i for i, t in enumerate(teams) if any(p["puuid"] == me for p in t)), None)
     my_side = None
     for lp in live:
@@ -1794,13 +1795,34 @@ def _add_missing_players(teams, sel, me):
             short = [i for i, t in enumerate(teams) if len(t) < 5]
             if len(short) == 1:
                 target = short[0]
+            else:
+                target = _team_by_selection_order(teams, order, s["puuid"])
         if target is None:
             continue
+        lanes = [p["position"] for p in teams[target]]
+        free = [x for x in LANES if x not in lanes]
         teams[target].append({
             "puuid": s["puuid"], "bot": False, "name": "", "tag": "", "icon": 0,
-            "championId": cid, "position": "",
+            "championId": cid, "position": free[0] if len(free) == 1 and len(lanes) == 4 else "",
             "spells": [s.get("spell1Id") or 0, s.get("spell2Id") or 0], "isMe": s["puuid"] == me,
         })
+
+
+LANES = ("TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY")
+
+
+def _team_by_selection_order(teams, order, puuid):
+    """Which team a player left out of both team lists belongs to, from the place in the champion selections list:
+    the client writes that list one team after the other (seen 2026-12-26 in a ranked game that listed 4 against 4
+    during loading, both mid laners missing). None unless the listed players confirm that layout."""
+    half = len(order) // 2
+    if not half or len(order) % 2 or puuid not in order:
+        return None
+    where = {p["puuid"]: i for i, t in enumerate(teams) for p in t if p.get("puuid")}
+    sides = [{where[x] for x in part if x in where} for part in (order[:half], order[half:])]
+    if any(len(side) != 1 for side in sides) or sides[0] == sides[1]:
+        return None
+    return next(iter(sides[0 if order.index(puuid) < half else 1]))
 
 
 def match_players(game_id):
@@ -2063,11 +2085,14 @@ def analysis_state(test_game=None):
     if not teams or not any(teams):
         return {"status": "nodata"}
     with _analysis_lock:
-        if _analysis["key"] != key:
-            total = sum(len(t) for t in teams)
-            _analysis.update(key=key, status="loading", data=None, done=0, total=total,
+        total = sum(len(t) for t in teams)
+        # The player count is part of the run's key: when a player missing from the client's lists is placed later,
+        # the analysis starts again and the older run stops writing into the new slots.
+        run = (key, total)
+        if _analysis["key"] != run:
+            _analysis.update(key=run, status="loading", data=None, done=0, total=total,
                              teams=teams, slots=[None] * total)
-            threading.Thread(target=_run_analysis, args=(key, teams), daemon=True).start()
+            threading.Thread(target=_run_analysis, args=(run, teams), daemon=True).start()
         res = {k: _analysis[k] for k in ("status", "data", "done", "total")}
         if res["status"] == "loading":
             res["data"] = _partial_data()
