@@ -1258,6 +1258,18 @@ def runes_state(champion_id=None, position=None):
     return {"pages": pages, "canAdd": bool(inv.get("canAddCustomPage")), "recommended": recs}
 
 
+def runes_rev():
+    """A short mark that changes whenever the player's rune pages change (a page chosen, edited, added or removed, also
+    in the client itself). The phone asks for `/api/runes` again when it differs: the pages are not part of the state,
+    so a page picked on the computer never reached an open champ select screen. The page list is cached and dropped on
+    the client's rune events, so this costs no request of its own."""
+    pages = lcu.get("/lol-perks/v1/pages") or []
+    raw = json.dumps([[p.get("id"), bool(p.get("current")), p.get("name"), p.get("primaryStyleId"),
+                       p.get("subStyleId"), p.get("selectedPerkIds")] for p in pages if isinstance(p, dict)],
+                     sort_keys=True, default=str)
+    return hashlib.sha1(raw.encode()).hexdigest()[:8]
+
+
 def _plain(text):
     """Strips HTML tags from descriptions."""
     text = re.sub(r"<br\s*/?>", " ", text or "")
@@ -3190,6 +3202,7 @@ def champ_select_state():
         "theirTeam": [enemy(p) for p in s.get("theirTeam", [])],
         "bans": bans,
         "myChampionId": mine.get("championId") or mine.get("championPickIntent") or 0,
+        "runesRev": runes_rev(),
         "myPosition": (mine.get("assignedPosition") or "").upper(),
         "spells": [mine.get("spell1Id") or 0, mine.get("spell2Id") or 0],
         "skinId": mine.get("selectedSkinId") or 0,

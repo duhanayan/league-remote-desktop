@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Runes changed on the computer show up on the phone:** picking a rune page or the recommended runes in the League client itself did not reach an open champion select screen on the phone, which kept showing the old page. The state now carries a mark of the rune pages (`runesRev`), and the phone reads the pages again when it changes (needs the phone app after 1.7.3).
+
 ## 1.7.5 - 2026-12-26
 
 - **Arena: only your own team is listed as teammates in champion select:** the phone showed every player of the match as a teammate until the game loaded. The League client lists everyone in one team for this mode and groups them by slot on its own screen; the app now does the same (teams of two, or three in the trio queues), so the other players are on the enemy side and bans and hovers are split the same way.

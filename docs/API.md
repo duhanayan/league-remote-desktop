@@ -401,6 +401,8 @@ the window starts asking. Keep-awake also runs at once on a game phase event.
     "bansMine": [...], "bansTheirs": [...],  // one value per ban slot of the team, in the client's order: a champion id,
                                      // -1 = the player banned nothing, 0 = that ban is still open
     "myChampionId", "myPosition", "spells": [4, 14], "skinId", "skinSelectable",
+    "runesRev": "1a2b3c4d",          // changes whenever the player's rune pages change (also when changed in the client):
+                                     // ask GET /api/runes again when it differs
     "timerPhase": "PLANNING"|"BAN_PICK"|"FINALIZATION", "timeLeft": 24, "timeTotal": 30,
     "currentActionType": "ban"|"pick"|null,  // type of the actions currently in progress (not completed); null during planning
     "canQuit": bool,                 // whether the client shows the "Quit" button (custom game: true, matchmade: false)
