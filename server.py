@@ -3351,10 +3351,12 @@ def _game_status(game_id):
 
 
 # Oldest phone app this desktop works with. When an older one connects, the app (in versions that know this field)
-# shows an "Update required" screen. Raise it BY HAND when a release breaks old apps (e.g. "1.7.0"); leave it
-# alone otherwise. 1.7.0 is on the App Store (2026-12-19); apps before 1.7.0 do not read this field and are not
-# blocked by it.
-MIN_APP_VERSION = "1.7.0"
+# shows an "Update required" screen. Raise it BY HAND, and release the desktop only when that app version is live in
+# the stores: until then every phone is locked out with nothing to update to. Apps before 1.7.0 do not read this
+# field and are not blocked by it.
+# 1.7.4 (owner, 2026-12-27): this desktop asks for the newest app, so everyone gets the closed-app rule, the rune
+# refresh and the loading screen step instead of a mix of old and new behavior.
+MIN_APP_VERSION = "1.7.4"
 
 
 def server_version():
