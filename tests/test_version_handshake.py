@@ -32,8 +32,9 @@ class FakeUpdater:
 
 class MinAppVersionTest(unittest.TestCase):
     def test_current_apps_are_not_locked_out(self):
-        # The released app is 1.7.0: the minimum version must not exclude it (raising it is deliberate and manual).
-        self.assertLessEqual(ku.parse_version(server.MIN_APP_VERSION), (1, 7, 0))
+        # The newest app is 1.7.4: the minimum version must not exclude it (raising it is deliberate and manual,
+        # and the desktop release waits until that app version is live in the stores).
+        self.assertLessEqual(ku.parse_version(server.MIN_APP_VERSION), (1, 7, 4))
         self.assertIsNotNone(ku.parse_version(server.MIN_APP_VERSION))
 
     def test_hello_exposes_versions_without_key(self):

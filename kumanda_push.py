@@ -15,10 +15,17 @@ Who gets what depends on the app's state (`POST /api/push/presence`):
 |                                            | a running activity (update token)           |
 | background, Live Activity off              | notification only                           |
 | closed / unknown / PRESENCE_LEASE expired  | nothing                                     |
+| background, but a probe went unanswered    | nothing, until the app reports again        |
 | never reported its state (old app)         | as before: notification + Live Activity     |
 
 iOS does not notify an app that is swiped away (suspended), so the "background" state expires by itself
 after PRESENCE_LEASE. The app renews its state every time it comes to the foreground.
+
+The probe (iPhone apps that register with `probe: true`): when the client enters the lobby or the queue, a silent
+background push asks a "background" app whether it is still there. An app that is alive is woken by it and reports
+its state again; iOS never delivers a background push to an app the user swiped away, so no answer within
+PROBE_GRACE means "closed" until the app reports the next time. Without the probe a swiped away app kept getting
+notifications until the lease ran out (owner, 2026-12-26: nothing may arrive while the app is closed).
 """
 
 import hashlib
@@ -40,6 +47,10 @@ MAX_DEVICES = 20
 APP_STATES = ("foreground", "background", "closed")
 PRESENCE_LEASE = 6 * 3600  # s: this long after going to background the app counts as closed
 DEFAULT_BUNDLE = "com.duhanayan.kumanda"
+PROBE_PHASES = ("Lobby", "Matchmaking")  # entering one of these asks the phones whether the app is still there
+PROBE_FRESH = 3 * 60  # s: a state reported this recently is believed without asking
+PROBE_INTERVAL = 20 * 60  # s between probes to one phone (Apple: a few background pushes per hour at most)
+PROBE_GRACE = 15  # s the answer may take; until then the phone still gets everything
 
 
 class RegistrationError(ValueError):
@@ -95,7 +106,10 @@ def normalize_registration(body):
            "liveActivity": body.get("liveActivity", True) is not False,
            # The app knows the Live Activity phase "loading" (app 1.7.3 and later say so). An older widget shows a
            # phase it does not know as "Champion select", so it never gets that phase.
-           "loadingPhase": body.get("loadingPhase") is True}
+           "loadingPhase": body.get("loadingPhase") is True,
+           # The app answers a probe (see the module text). An app that does not say so is never probed: it would
+           # not answer and would count as closed.
+           "probe": not android and body.get("probe") is True}
     state = body.get("appState")
     if state is not None:
         if state not in APP_STATES:
@@ -159,6 +173,7 @@ class DeviceRegistry:
         now = int(self.clock())
         if "appState" in reg:
             reg = {**reg, "appStateAt": now}
+        reg = {**reg, "probeAt": 0}  # a registration is a sign of life: an unanswered probe is forgotten
         with self._lock:
             dropped = 0
             if exclusive:
@@ -189,6 +204,14 @@ class DeviceRegistry:
                 dev["liveActivity"] = bool(live_activity)
             self._save()
             return True
+
+    def set_probed(self, token, at):
+        """A probe reached Apple at [at]: the app must report its state after this moment."""
+        with self._lock:
+            dev = next((d for d in self._devices if d["token"] == token), None)
+            if dev is not None:
+                dev["probeAt"] = int(at)
+                self._save()
 
     def clear_activity_token(self, token):
         """Removes an ended/stale activity token from the registrations."""
@@ -244,6 +267,8 @@ class PushService:
         self._android_live = set()  # Android devices showing the ongoing notification in this cycle (token)
         self._activity_phase = None  # last Live Activity phase sent (to alert only once)
         self._activity_last = None  # last content sent (old apps get this instead of "game started")
+        self._probe_phase = None  # last phase seen by probe()
+        self._probe_tried = {}  # token → when a probe was last queued
 
     def _dead_token(self, token):
         self.devices.remove(token=token)
@@ -260,7 +285,44 @@ class PushService:
         now = self.devices.clock() if now is None else now
         if dev.get("appState") != "background" or now - (dev.get("appStateAt") or 0) > PRESENCE_LEASE:
             return None
+        if self.probe_unanswered(dev, now):
+            return None
         return "activity" if la else "alert"
+
+    @staticmethod
+    def probe_unanswered(dev, now):
+        """A probe was sent and the app has not reported since, although the time to answer is over: the user
+        swiped the app away (or iOS is holding the probe back; then the answer puts the phone back when it comes)."""
+        at = dev.get("probeAt") or 0
+        return bool(at) and (dev.get("appStateAt") or 0) < at and now - at > PROBE_GRACE
+
+    def probe(self, phase, now=None):
+        """Called with the client's phase on every tick. On entering the lobby or the queue it asks every iPhone
+        whose app is "in the background" (and can answer) whether it is still there. Returns the number queued."""
+        entered = phase != self._probe_phase
+        self._probe_phase = phase
+        if not entered or phase not in PROBE_PHASES or not self.configured():
+            return 0
+        now = self.devices.clock() if now is None else now
+        n = 0
+        for dev in self.devices.all():
+            if not dev.get("probe") or dev.get("appState") != "background":
+                continue
+            seen = dev.get("appStateAt") or 0
+            if now - seen > PRESENCE_LEASE or now - seen < PROBE_FRESH:
+                continue
+            token = dev["token"]
+            if now - self._probe_tried.get(token, 0) < PROBE_INTERVAL:
+                continue
+            self._probe_tried[token] = now
+
+            def done(result, token=token, now=now):
+                # Only a probe Apple accepted counts: an old relay, no network or an error must not close the phone.
+                if result.get("ok"):
+                    self.devices.set_probed(token, now)
+            self.sender.submit(apns.ProbeNote(dev, done=done))
+            n += 1
+        return n
 
     def alert_wanted(self, dev, now=None):
         """Does this device get the notification for an event? Also when it should get a Live Activity but none is

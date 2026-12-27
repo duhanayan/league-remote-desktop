@@ -67,6 +67,16 @@ class RelayServiceTest(unittest.TestCase):
         self.assertEqual((body["token"], body["event"], body["seconds"], body["host"]), (TOKEN, "pick_turn", 27, "PC"))
         self.assertEqual(body["sound"], "kumanda_pick.caf", "the relay puts the sound in the APNs payload")
 
+    def test_probe_goes_through_relay(self):
+        self.reg(probe=True)
+        res = self.svc.sender.deliver(apns.ProbeNote(self.svc.devices.all()[0]))
+        self.assertTrue(res["ok"])
+        self.assertEqual(self.relays[0].calls[0], ("/v1/probe", {"token": TOKEN, "env": "production"}))
+        # A relay from before the probe answers 404: not a dead token, the device stays.
+        self.relays[0].replies = [(404, "Relay")]
+        self.assertFalse(self.svc.sender.deliver(apns.ProbeNote(self.svc.devices.all()[0]))["ok"])
+        self.assertEqual(len(self.svc.devices), 1)
+
     def test_dead_device_token_removed(self):
         self.reg()
         self.svc.sender._relay_t = FakeRelay("https://relay.test")

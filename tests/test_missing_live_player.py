@@ -50,6 +50,33 @@ class MissingLivePlayerTest(unittest.TestCase):
         self.assertIn("yas", [p["puuid"] for p in teams[0]])
         self.assertTrue(teams[0][0]["isMe"])
 
+    def test_one_missing_on_each_side_goes_by_selection_order(self):
+        # Ranked game, 2026-12-26: both mid laners were missing from the team lists during loading (4 against 4).
+        lanes = ["TOP", "JUNGLE", "BOTTOM", "UTILITY"]
+        one = [{**entry(f"a{i}", 10 + i), "selectedPosition": lanes[i]} for i in range(4)]
+        two = [{**entry(n, 20 + i), "selectedPosition": lanes[i]} for i, n in enumerate(["me", "b1", "b2", "b3"])]
+        sel = [{"puuid": p, "championId": c} for p, c in
+               [("a1", 11), ("a0", 10), ("amid", 14), ("a2", 12), ("a3", 13),
+                ("b1", 21), ("me", 20), ("b3", 23), ("bmid", 24), ("b2", 22)]]
+        session = {"gameData": {"gameId": 78, "teamOne": one, "teamTwo": two, "playerChampionSelections": sel}}
+        with mock.patch.object(server.lcu, "get",
+                               side_effect=lambda p, timeout=5: session if "session" in p else self.fake_get(p)), \
+                mock.patch.object(server, "live_client_players", return_value=None):
+            _, teams = server.live_game_players()
+        self.assertEqual([len(t) for t in teams], [5, 5])
+        self.assertEqual([(t[-1]["puuid"], t[-1]["position"]) for t in teams], [("bmid", "MIDDLE"), ("amid", "MIDDLE")])
+
+    def test_selection_order_is_not_trusted_when_the_teams_are_mixed_in_it(self):
+        one = [entry(f"a{i}", 10 + i) for i in range(4)]
+        two = [entry(n, 20 + i) for i, n in enumerate(["me", "b1", "b2", "b3"])]
+        sel = [{"puuid": p, "championId": 1} for p in ["a0", "me", "amid", "a1", "b1", "a2", "bmid", "b2", "a3", "b3"]]
+        session = {"gameData": {"gameId": 79, "teamOne": one, "teamTwo": two, "playerChampionSelections": sel}}
+        with mock.patch.object(server.lcu, "get",
+                               side_effect=lambda p, timeout=5: session if "session" in p else self.fake_get(p)), \
+                mock.patch.object(server, "live_client_players", return_value=None):
+            _, teams = server.live_game_players()
+        self.assertEqual([len(t) for t in teams], [4, 4])
+
     def test_full_teams_untouched(self):
         full = {"gameData": {**SESSION["gameData"], "teamTwo": SESSION["gameData"]["teamTwo"] + [entry("yas", 157)]}}
         with mock.patch.object(server.lcu, "get", side_effect=lambda p, timeout=5: full if "session" in p else self.fake_get(p)), \

@@ -190,7 +190,7 @@ class AnalysisSpeedTest(unittest.TestCase):
         with mock.patch.object(server, "lcu", fake), \
                 mock.patch.object(server, "live_game_players", return_value=(self.key, self.t)):
             server.analysis_tick()
-            self.assertEqual(server._analysis["key"], "g9")
+            self.assertEqual(server._analysis["key"][0], "g9")
             n = len(fake.calls)
             server.analysis_tick()  # once started, it does not ask again every round
             self.assertEqual(len(fake.calls) - n, 1, "only the phase query")

@@ -1258,6 +1258,18 @@ def runes_state(champion_id=None, position=None):
     return {"pages": pages, "canAdd": bool(inv.get("canAddCustomPage")), "recommended": recs}
 
 
+def runes_rev():
+    """A short mark that changes whenever the player's rune pages change (a page chosen, edited, added or removed, also
+    in the client itself). The phone asks for `/api/runes` again when it differs: the pages are not part of the state,
+    so a page picked on the computer never reached an open champ select screen. The page list is cached and dropped on
+    the client's rune events, so this costs no request of its own."""
+    pages = lcu.get("/lol-perks/v1/pages") or []
+    raw = json.dumps([[p.get("id"), bool(p.get("current")), p.get("name"), p.get("primaryStyleId"),
+                       p.get("subStyleId"), p.get("selectedPerkIds")] for p in pages if isinstance(p, dict)],
+                     sort_keys=True, default=str)
+    return hashlib.sha1(raw.encode()).hexdigest()[:8]
+
+
 def _plain(text):
     """Strips HTML tags from descriptions."""
     text = re.sub(r"<br\s*/?>", " ", text or "")
@@ -1766,6 +1778,7 @@ def _add_missing_players(teams, sel, me):
         return
     live = live_client_players() or []
     names = {c["id"]: c["name"] for c in champions()} if live else {}
+    order = [x.get("puuid") for x in sel.values()]
     my_team_no = next((i for i, t in enumerate(teams) if any(p["puuid"] == me for p in t)), None)
     my_side = None
     for lp in live:
@@ -1782,13 +1795,34 @@ def _add_missing_players(teams, sel, me):
             short = [i for i, t in enumerate(teams) if len(t) < 5]
             if len(short) == 1:
                 target = short[0]
+            else:
+                target = _team_by_selection_order(teams, order, s["puuid"])
         if target is None:
             continue
+        lanes = [p["position"] for p in teams[target]]
+        free = [x for x in LANES if x not in lanes]
         teams[target].append({
             "puuid": s["puuid"], "bot": False, "name": "", "tag": "", "icon": 0,
-            "championId": cid, "position": "",
+            "championId": cid, "position": free[0] if len(free) == 1 and len(lanes) == 4 else "",
             "spells": [s.get("spell1Id") or 0, s.get("spell2Id") or 0], "isMe": s["puuid"] == me,
         })
+
+
+LANES = ("TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY")
+
+
+def _team_by_selection_order(teams, order, puuid):
+    """Which team a player left out of both team lists belongs to, from the place in the champion selections list:
+    the client writes that list one team after the other (seen 2026-12-26 in a ranked game that listed 4 against 4
+    during loading, both mid laners missing). None unless the listed players confirm that layout."""
+    half = len(order) // 2
+    if not half or len(order) % 2 or puuid not in order:
+        return None
+    where = {p["puuid"]: i for i, t in enumerate(teams) for p in t if p.get("puuid")}
+    sides = [{where[x] for x in part if x in where} for part in (order[:half], order[half:])]
+    if any(len(side) != 1 for side in sides) or sides[0] == sides[1]:
+        return None
+    return next(iter(sides[0 if order.index(puuid) < half else 1]))
 
 
 def match_players(game_id):
@@ -2051,11 +2085,14 @@ def analysis_state(test_game=None):
     if not teams or not any(teams):
         return {"status": "nodata"}
     with _analysis_lock:
-        if _analysis["key"] != key:
-            total = sum(len(t) for t in teams)
-            _analysis.update(key=key, status="loading", data=None, done=0, total=total,
+        total = sum(len(t) for t in teams)
+        # The player count is part of the run's key: when a player missing from the client's lists is placed later,
+        # the analysis starts again and the older run stops writing into the new slots.
+        run = (key, total)
+        if _analysis["key"] != run:
+            _analysis.update(key=run, status="loading", data=None, done=0, total=total,
                              teams=teams, slots=[None] * total)
-            threading.Thread(target=_run_analysis, args=(key, teams), daemon=True).start()
+            threading.Thread(target=_run_analysis, args=(run, teams), daemon=True).start()
         res = {k: _analysis[k] for k in ("status", "data", "done", "total")}
         if res["status"] == "loading":
             res["data"] = _partial_data()
@@ -2711,6 +2748,7 @@ def autopilot_tick():
     elif phase == "ChampSelect" and (push_on or auto_on):
         session = champ_select_session()
     if push_on:
+        PUSH.probe(phase)  # lobby or queue entered: is the phone's app still there?
         for ev in _push_detector.update(phase, rc, session, settings):
             PUSH.notify(ev)
     if activity_on:
@@ -3190,6 +3228,7 @@ def champ_select_state():
         "theirTeam": [enemy(p) for p in s.get("theirTeam", [])],
         "bans": bans,
         "myChampionId": mine.get("championId") or mine.get("championPickIntent") or 0,
+        "runesRev": runes_rev(),
         "myPosition": (mine.get("assignedPosition") or "").upper(),
         "spells": [mine.get("spell1Id") or 0, mine.get("spell2Id") or 0],
         "skinId": mine.get("selectedSkinId") or 0,
@@ -3312,10 +3351,12 @@ def _game_status(game_id):
 
 
 # Oldest phone app this desktop works with. When an older one connects, the app (in versions that know this field)
-# shows an "Update required" screen. Raise it BY HAND when a release breaks old apps (e.g. "1.7.0"); leave it
-# alone otherwise. 1.7.0 is on the App Store (2026-12-19); apps before 1.7.0 do not read this field and are not
-# blocked by it.
-MIN_APP_VERSION = "1.7.0"
+# shows an "Update required" screen. Raise it BY HAND, and release the desktop only when that app version is live in
+# the stores: until then every phone is locked out with nothing to update to. Apps before 1.7.0 do not read this
+# field and are not blocked by it.
+# 1.7.4 (owner, 2026-12-27): this desktop asks for the newest app, so everyone gets the closed-app rule, the rune
+# refresh and the loading screen step instead of a mix of old and new behavior.
+MIN_APP_VERSION = "1.7.4"
 
 
 def server_version():

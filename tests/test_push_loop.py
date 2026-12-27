@@ -45,6 +45,10 @@ class FakePush:
         self.events.append(dict(ev))
         return 1
 
+    def probe(self, phase):
+        self.probed = getattr(self, "probed", []) + [phase]
+        return 0
+
     orphan_ends = 0
 
     def end_orphan_activities(self):

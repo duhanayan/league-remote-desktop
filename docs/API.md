@@ -104,6 +104,11 @@ Each event plays a sound bundled in the iPhone app: `ready_check` and `push_test
 - `liveActivity` (default `true`): the phone wants the Live Activity (Lock Screen / Dynamic Island).
 - `loadingPhase` (default `false`): the app knows the activity phase `loading` (loading screen). Only such phones get
   it; for the others the last champion select state stays until `started`.
+- `probe` (default `false`, iPhone only): the app answers the probe. When the League client enters the lobby or the
+  queue, the desktop sends such a phone a silent background push if its app has been "in the background" for more
+  than 3 minutes (at most once in 20 minutes). An app that is alive answers with `POST /api/push/presence`; an app
+  the user swiped away never gets the push. No answer within 15 seconds: the phone gets nothing until it reports
+  its state again.
   `activityToken`: push token of the Live Activity that is running now (update/end); `activityStartToken`:
   push-to-start token (iOS 17.2+), used once per queue to start the activity when the app isn't running.
   Both optional, 32–200 hex characters; omitted or empty clears them. The phone re-registers when either changes.
@@ -401,6 +406,8 @@ the window starts asking. Keep-awake also runs at once on a game phase event.
     "bansMine": [...], "bansTheirs": [...],  // one value per ban slot of the team, in the client's order: a champion id,
                                      // -1 = the player banned nothing, 0 = that ban is still open
     "myChampionId", "myPosition", "spells": [4, 14], "skinId", "skinSelectable",
+    "runesRev": "1a2b3c4d",          // changes whenever the player's rune pages change (also when changed in the client):
+                                     // ask GET /api/runes again when it differs
     "timerPhase": "PLANNING"|"BAN_PICK"|"FINALIZATION", "timeLeft": 24, "timeTotal": 30,
     "currentActionType": "ban"|"pick"|null,  // type of the actions currently in progress (not completed); null during planning
     "canQuit": bool,                 // whether the client shows the "Quit" button (custom game: true, matchmade: false)

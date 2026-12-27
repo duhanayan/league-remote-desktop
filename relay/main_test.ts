@@ -1,5 +1,5 @@
 import { assert, assertEquals, assertThrows } from "jsr:@std/assert@1";
-import { allow, BadRequest, buildActivity, buildNotify, handle } from "./main.ts";
+import { allow, BadRequest, buildActivity, buildNotify, buildProbe, handle } from "./main.ts";
 
 const token = "ab".repeat(32);
 const now = 1_800_000_000;
@@ -14,6 +14,22 @@ Deno.test("notify: builds the same localized alert as the desktop sender", () =>
   assertEquals(r.headers["apns-topic"], "com.duhanayan.kumanda");
   assertEquals(r.headers["apns-collapse-id"], "pick_turn-12");
   assertEquals(r.headers["apns-expiration"], String(now + 60));
+});
+
+Deno.test("probe: a silent background push with nothing to show", () => {
+  const r = buildProbe({ token, env: "production" }, now);
+  assertEquals(JSON.parse(r.body), { aps: { "content-available": 1 }, kumanda: { event: "probe", host: "" } });
+  assertEquals(r.headers["apns-push-type"], "background");
+  assertEquals(r.headers["apns-priority"], "5");
+  assertEquals(r.headers["apns-topic"], "com.duhanayan.kumanda");
+  assertEquals(r.headers["apns-expiration"], String(now + 60));
+  assertThrows(() => buildProbe({ token: "zz", env: "production" }), BadRequest);
+  assertThrows(() => buildProbe({ token, env: "dev" }), BadRequest);
+});
+
+Deno.test("probe: not for Android", async () => {
+  const r = await handle(new Request("https://relay.test/v1/probe", { method: "POST", body: JSON.stringify({ platform: "android", token, env: "production" }) }));
+  assertEquals(r.status, 400);
 });
 
 Deno.test("notify: auto mode uses the auto text and no countdown", () => {

@@ -24,7 +24,7 @@ os.environ.setdefault("KUMANDA_DATA_DIR", tempfile.mkdtemp())
 import server  # noqa: E402
 
 from fakeclient import compare, recorded  # noqa: E402
-from fakeclient.compare import SHAPE, Rule  # noqa: E402
+from fakeclient.compare import IGNORE, SHAPE, Rule  # noqa: E402
 from fakeclient.httpd import FakeClient  # noqa: E402
 from fakeclient.testing import Desktop, wait_until  # noqa: E402
 from fakeclient.world import World  # noqa: E402
@@ -40,6 +40,7 @@ STATE_RULES = [
          "real list (every champion), the recorded endpoint holds a made-up one"),
     Rule(SHAPE, r"\.champSelect\.myTeam\[\]\.name", "the player's made-up name"),
     Rule(SHAPE, r"\.champSelect\.timeLeft", "time"),
+    Rule(IGNORE, r"\.champSelect\.runesRev", "added after the recording (2026-12-26): a mark of the rune pages"),
 ]
 GAME_PHASES = ("GameStart", "InProgress", "Reconnect")
 

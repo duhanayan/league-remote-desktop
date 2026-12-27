@@ -264,7 +264,7 @@ class StateShape:
 
     def check_champ_select(self, cs):
         for k in ("myAction", "allowed", "myTeam", "theirTeam", "bans", "bansMine", "bansTheirs", "myChampionId",
-                  "myPosition", "spells", "skinId", "skinSelectable", "timerPhase", "timeLeft", "timeTotal",
+                  "myPosition", "runesRev", "spells", "skinId", "skinSelectable", "timerPhase", "timeLeft", "timeTotal",
                   "currentActionType", "canQuit", "side", "queueName", "queueNameCode", "queueNameParams",
                   "hasBans", "hasRunes", "hasSpells", "bench", "subset", "rerollsRemaining"):
             self.assertIn(k, cs)
@@ -1222,6 +1222,18 @@ class ChampSelectCombosTest(Base, StateShape):
             act(1, "ban", 0, completed=True, champion=103), act(2, "ban", 1, completed=True, champion=0),
             act(3, "ban", 2, completed=True, champion=-1), act(4, "ban", 3, True, champion=22), act(5, "ban", 4))],
             [103, -1, -1, 0, 0])
+
+    def test_runes_rev_follows_the_pages(self):
+        """The mark changes when the current page or a page's runes change (also when done in the client), and only
+        then."""
+        def rev(pages):
+            return self.cs(cs_session(), extra={"/lol-perks/v1/pages": pages})["runesRev"]
+        a = [{"id": 1, "current": True, "name": "A", "primaryStyleId": 8100, "subStyleId": 8200,
+              "selectedPerkIds": [1, 2, 3]}, {"id": 2, "current": False, "name": "B", "selectedPerkIds": [4]}]
+        b = [dict(a[0], current=False), dict(a[1], current=True)]
+        c = [dict(a[0], selectedPerkIds=[1, 2, 9]), a[1]]
+        self.assertEqual(rev(a), rev([dict(p) for p in a]))
+        self.assertEqual(len({rev(a), rev(b), rev(c)}), 3)
 
     def test_blind_vs_draft_bans(self):
         blind = [[act(1, "pick", 0, True)], [act(2, "pick", 5)]]
